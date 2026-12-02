@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Fedora installer checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: registry.fedoraproject.org/fedora@sha256:e45cc3250bf26af66b6a0a7b357c6618b693280d90fde22324151a5a7dba9a36
+    steps:
+      - name: Install Git and installer test dependencies
+        run: |
+          dnf -y install \
+            bash coreutils diffutils grep git python3 rpm \
+            quickshell qt6-qtdeclarative systemd plasma-workspace kwin
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check installer syntax
+        run: bash -n install.sh
+      - name: Run installer tests
+        run: python3 tests/test_installer.py
+      - name: Check diff formatting
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git diff --check "${GITHUB_SHA}^1" "$GITHUB_SHA"
+          else
+            before="${GITHUB_EVENT_BEFORE:-}"
+            if [[ -z "$before" ]]; then
+              echo "Push event is missing its before SHA; refusing to skip whitespace validation." >&2
+              exit 1
+            fi
+
+            if [[ "$before" =~ ^0+$ ]]; then
+              revision_range="$GITHUB_SHA"
+            else
+              if ! git cat-file -e "${before}^{commit}"; then
+                echo "Push before commit $before is unavailable; refusing to skip whitespace validation." >&2
+                exit 1
+              fi
+              revision_range="${before}..${GITHUB_SHA}"
+            fi
+
+            if ! commits="$(git rev-list --reverse "$revision_range")"; then
+              echo "Could not enumerate commits for whitespace validation." >&2
+              exit 1
+            fi
+            if [[ -z "$commits" ]]; then
+              echo "No commits introduced by this push."
+            else
+              if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+                echo "A complete Git history is required for push whitespace validation." >&2
+                exit 1
+              fi
+              while IFS= read -r commit; do
+                if parent="$(git rev-parse --verify "${commit}^1" 2>/dev/null)"; then
+                  git diff --check "$parent" "$commit"
+                else
+                  git show --root --check --format= "$commit"
+                fi
+              done <<< "$commits"
+            fi
+          fi

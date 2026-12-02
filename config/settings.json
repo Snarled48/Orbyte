@@ -1,0 +1,14 @@
+{
+  "pillColor": "#101010",
+  "accentColor": "#e53945",
+  "useWallpaperAccent": true,
+  "topMargin": 8,
+  "followPanel": true,
+  "animationsEnabled": true,
+  "spotifyEnabled": true,
+  "visualizerEnabled": true,
+  "batteryEnabled": true,
+  "workspaceEnabled": true,
+  "notificationsEnabled": true,
+  "powerMenuEnabled": true
+}
